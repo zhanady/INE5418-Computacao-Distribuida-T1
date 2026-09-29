@@ -8,38 +8,10 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <pthread.h>
+#include "include/protocol.h"
 
-#define PORT 6000 // TODO: Clientes acessam por essa porta
-#define PACKET_SIZE 32768 // 32 KB
 #define DIR_PATH "./uploads/" //TODO: servidor web vai checar esse diretório pelos arq part/completos
 #define MAX_SESSIONS 1000  // Capacidade máxima do dicionário/qtd de arquivos que servidor suporta
-
-
-//TODO: Cliente deve conhecer/poder interpretar typedefs abaixo 
-typedef enum {
-    MSG_DATA = 1,       // cliente -> servidor: bloco de dados intermediário
-    MSG_DATA_FINAL = 2, // cliente -> servidor: último bloco de dados
-    
-    MSG_ACK = 3,        // servidor -> cliente: confirmação e pede próximo
-    MSG_ACK_FINAL = 4,  // servidor -> cliente: confirmação de fim de arquivo
-    MSG_ERRO = 5        // servidor -> cliente: erro
-} tipo_msg_t;
-
-// Estrutura do Pacote de Dados (cliente -> servidor)
-typedef struct {
-    tipo_msg_t tipo;
-    char file_name[256];
-    uint32_t seq;
-    uint32_t length;
-    char data[PACKET_SIZE];
-} pacote_dados_t;
-
-// Estrutura da Resposta (servidor -> cliente)
-typedef struct {
-    tipo_msg_t tipo;
-    uint32_t seq;       // Alg STOP-WAIT
-    uint32_t offset;    // posicao em bytes
-} resposta_t;
 
 // Contexto de uma Sessão
 typedef struct info_sessions {
@@ -64,7 +36,7 @@ typedef struct info_sessions {
 pthread_mutex_t mutex_dict_filesCompleted = PTHREAD_MUTEX_INITIALIZER;
 int server_sockfd;
 
-// TODO: confirmar se esse dict global serve bem 
+// TODO: confirmar se esse dict global serve bem
 typedef struct {
     char id_sessao[256];        // chave do dict
     bool is_completed;          // Nega novos pedidos p/ arquivos completos
