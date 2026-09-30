@@ -8,6 +8,9 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <pthread.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <libgen.h>
 #include "include/protocol.h"
 
 #define DIR_PATH "./uploads/" //TODO: servidor web vai checar esse diretório pelos arq part/completos
@@ -17,8 +20,9 @@
 typedef struct info_sessions {
     char id_sessao[256];            // file_name
     uint32_t offset;                // acumulo de bytes lidos para facilitar escrita/sincr com cliente
-    uint32_t next_seq_esperado;     // Stop-wait
+    int fd;                         // file descriptor
 
+    uint32_t next_seq_esperado;     // Stop-wait
     pacote_dados_t pacote_atual;    // bytes brutos do pacote
     bool pacote_pendente;           // flag indicando novo pacote
 
@@ -36,7 +40,6 @@ typedef struct info_sessions {
 pthread_mutex_t mutex_dict_filesCompleted = PTHREAD_MUTEX_INITIALIZER;
 int server_sockfd;
 
-// TODO: confirmar se esse dict global serve bem
 typedef struct {
     char id_sessao[256];        // chave do dict
     bool is_completed;          // Nega novos pedidos p/ arquivos completos
@@ -61,7 +64,7 @@ int dict_find(const char *id_sessao) {
 int dict_insert(const char *id_sessao) {
     if (dict_size >= MAX_SESSIONS) return -1; // Dicionário cheio
 
-    strncpy(dict_filesCompleted[dict_size].id_sessao, id_sessao, sizeof(dict_filesCompleted[0].id_sessao));
+    snprintf(dict_filesCompleted[dict_size].id_sessao, sizeof(dict_filesCompleted[0].id_sessao), "%s", id_sessao);
     dict_filesCompleted[dict_size].is_completed = false;
     dict_filesCompleted[dict_size].session = NULL;
     
@@ -75,6 +78,8 @@ void* work_thread(void *args);
 bool is_this_new_package(info_sessions_t *info);
 
 int main() {
+    mkdir(DIR_PATH, 0755);   // (0755 = permissões de leitura/escrita/execução)
+
     struct sockaddr_in server_address, origem_addr;
     socklen_t origem_len = sizeof(origem_addr);
     pacote_dados_t pacote_recebido;
@@ -108,13 +113,28 @@ int main() {
             continue;
         }
 
-        char *id_sessao = pacote_recebido.file_name;
+        char temp_filename[256];
+        snprintf(temp_filename, sizeof(temp_filename), "%s", pacote_recebido.file_name);
+        char *id_sessao = basename(temp_filename);
 
         pthread_mutex_lock(&mutex_dict_filesCompleted);
 
         int index = dict_find(id_sessao);
 
         if (index == -1) { // Sessão não existe
+
+            //Tenta criar arquivo
+            char part_path[512];
+            snprintf(part_path, sizeof(part_path), "%s%s.part", DIR_PATH, id_sessao);
+            
+            int fd = open(part_path, O_WRONLY | O_CREAT, 0644); // 0644 = permissões OWNER/GROUP/OTHERS: rw-r--r--
+            if (fd < 0) {
+                perror("[SERVER] open");
+                pthread_mutex_unlock(&mutex_dict_filesCompleted);
+                // TODO Servidor FT: enviar mensagem ao cliente informando falha? 
+                continue;
+            }
+
             index = dict_insert(id_sessao);
 
             if (index == -1) {
@@ -125,7 +145,10 @@ int main() {
 
             // Cria a struct de sessão
             info_sessions_t *new_session = (info_sessions_t *)malloc(sizeof(info_sessions_t));
-            strncpy(new_session->id_sessao, id_sessao, sizeof(new_session->id_sessao));
+            
+            snprintf(new_session->id_sessao, sizeof(new_session->id_sessao), "%s", id_sessao);
+
+            new_session->fd = fd;
             new_session->offset = 0;
             new_session->next_seq_esperado = 0;
             new_session->pacote_pendente = false;
@@ -136,7 +159,11 @@ int main() {
             dict_filesCompleted[index].session = new_session;
 
             // Cria a work_thread
-            pthread_create(&new_session->thread, NULL, work_thread, (void *)new_session);
+            int result = pthread_create(&new_session->thread, NULL, work_thread, (void *)new_session);
+            if (result != 0) {
+                fprintf(stderr, "Error creating thread: %s (Error code: %d)\n", strerror(result), result);
+                return 1;
+            }
 
         } else if (dict_filesCompleted[index].is_completed == true) { // Arquivo já existe e está completo
             pthread_mutex_unlock(&mutex_dict_filesCompleted);
@@ -206,6 +233,7 @@ void* work_thread(void *args) {
 
     // Liberando memória
     free(info);
+    pthread_detach( pthread_self() ); // Como thread dispatcher não vai dar join nunca, detach garante liberação recursos assim que exit
     pthread_exit(NULL);
 }
 
@@ -215,13 +243,29 @@ bool is_this_new_package(info_sessions_t *info) {
 
     if (seq_esperado == seq_recebido) {
         // Pacote novo / esperado: grava bloco no arquivo
-        //TODO: Servidor/ worker thread: implementa salvamento arquivo por partes (.part)
+        // Servidor/ worker thread: implementa salvamento arquivo por partes (.part)
+
+        ssize_t written = pwrite(info->fd, info->pacote_atual.data, info->pacote_atual.length, info->offset);
+        
+        if (written != (ssize_t)info->pacote_atual.length) { //não escreveu o que eu esperava que escrevesse (pacote.length)
+            perror("pwrite");
+            // não avança offset/seq nem manda ACK — falha de escrita, cliente vai mandar pacote novamente
+            return false;
+        }
 
         info->offset += info->pacote_atual.length;
         info->next_seq_esperado++;
 
         // Checa se é o último pacote do arquivo
         if (info->pacote_atual.tipo == MSG_DATA_FINAL) {
+            fsync(info->fd);
+            close(info->fd);
+
+            char part_path[512], final_path[512];
+            snprintf(part_path, sizeof(part_path), "%s%s.part", DIR_PATH, info->id_sessao);
+            snprintf(final_path, sizeof(final_path), "%s%s", DIR_PATH, info->id_sessao);
+            rename(part_path, final_path); //renomeando .part para nome original (salvo em id_sessao)
+
             resposta_t resposta;
             resposta.tipo = MSG_ACK_FINAL;
             resposta.seq = info->next_seq_esperado;
