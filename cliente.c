@@ -10,7 +10,113 @@
 #include <errno.h>
 #include <libgen.h>
 #include "include/protocol.h"
+#define MAX_TENTATIVAS 10
 
+
+void montar_pacote(pacote_dados_t *pkt, FILE *arquivo, const char *nome, uint32_t seq, uint32_t offset, long tamanho){
+    memset(pkt, 0, sizeof(*pkt));
+    fseek(arquivo, offset, SEEK_SET);
+    size_t n = fread(pkt->data, 1, PACKET_SIZE, arquivo);
+    pkt->length = n;
+    pkt->seq = seq;
+    strncpy(pkt->file_name, nome, sizeof(pkt->file_name)-1);
+    if((long)offset + (long)n >= tamanho){
+        pkt->tipo = MSG_DATA_FINAL;
+    }
+    else{
+        pkt->tipo = MSG_DATA;
+    }
+}
+
+int enviar_e_esperar(int sock, struct sockaddr_in *serv, pacote_dados_t *pkt, resposta_t *resp){
+    for(int tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++){
+        if (sendto(sock, pkt, sizeof(*pkt), 0, (struct sockaddr *)serv, sizeof(*serv)) < 0) {
+            perror("sendto");
+            return -1;
+        }
+
+        // espera a resposta; o SO_RCVTIMEO (500 ms) faz o recvfrom
+        // desistir e retornar -1 se nada chegar a tempo
+        ssize_t r;
+        while ((r = recvfrom(sock, resp, sizeof(*resp), 0, NULL, NULL)) >= 0) {
+            if (resp->tipo == MSG_ACK && resp->seq <= pkt->seq) {
+                continue;
+            }
+            return 0; 
+        }
+
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            printf("[timeout] retransmitindo seq=%u (tentativa %d)\n", pkt->seq, tentativa);
+            continue;
+        }
+        perror("recvfrom");
+        return -1;
+    }
+
+    return -1;
+}
+
+int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanho, const char *nome){
+    uint32_t seq = 0;
+    uint32_t offset = 0;
+    pacote_dados_t pkt;
+    resposta_t rsp;
+    bool primeira_resposta = true;
+    int proximo_marco = 25;
+    while(true){
+        montar_pacote(&pkt, arquivo, nome, seq, offset, tamanho);
+
+        int retorno = enviar_e_esperar(sock, serv, &pkt, &rsp);
+        if(retorno < 0){
+            fprintf(stderr, "Servidor não responde, desistindo\n");
+            return -1;
+        }
+
+        switch(rsp.tipo){
+            case MSG_ACK_FINAL:
+                printf("Transferência concluída (%ld bytes)\n", tamanho);
+                return 0;
+
+            case MSG_ERRO:
+                if(pkt.tipo == MSG_DATA_FINAL && !primeira_resposta){
+                    //ack final se perdeu e o servidor já fechou a sessão
+                    printf("Transferência concluída (%ld bytes)\n", tamanho);
+                    return 0;
+                }
+                fprintf(stderr, "Aviso: já existe um arquivo com o nome '%s' no servidor. Envio cancelado.\n", nome);
+                return -1;
+
+            case MSG_ACK:
+                if(primeira_resposta){
+                    //retomada 
+                    seq = rsp.seq;
+                    offset = rsp.offset;
+                    primeira_resposta = false;
+                    if(seq != pkt.seq + 1){ //servidor pulou além do pacote 0
+                        printf("Retomando a partir do byte %u\n", offset);
+                    }
+                    //pula os marcos que já ficaram para trás na retomada
+                    while(proximo_marco < 100 && (long)offset * 100 / tamanho >= proximo_marco){
+                        proximo_marco += 25;
+                    }
+                }
+                else if(rsp.seq == seq + 1){
+                    //pacote confirmado, avancar
+                    seq = rsp.seq;
+                    offset = rsp.offset;
+                    if(proximo_marco < 100 && (long)offset * 100 / tamanho >= proximo_marco){
+                        printf("Progresso: %d%%\n", proximo_marco);
+                        proximo_marco += 25;
+                    }
+                }
+                break;
+
+            default:
+                fprintf(stderr, "Resposta desconhecida do servidor (tipo=%u)\n", rsp.tipo);
+                return -1;
+        }
+    }
+}
 
 int criar_socket(const char *ip_servidor, struct sockaddr_in *serv){
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -38,13 +144,13 @@ int criar_socket(const char *ip_servidor, struct sockaddr_in *serv){
 
 FILE *abrir_arquivo(const char * caminho, long *tamanho, char *nome, size_t nome_len){
     FILE *arquivo;
-    
+
     if((arquivo = fopen(caminho, "rb")) == NULL){
         perror(caminho);
         return NULL;
     }
-    
-    fseek(arquivo, 0, SEEK_END); //descobrir tamanho 
+
+    fseek(arquivo, 0, SEEK_END); //descobrir tamanho
     *tamanho = ftell(arquivo);
     if (*tamanho < 0) { perror("ftell"); fclose(arquivo); return NULL; }
     fseek(arquivo, 0, SEEK_SET);
@@ -63,8 +169,8 @@ FILE *abrir_arquivo(const char * caminho, long *tamanho, char *nome, size_t nome
 
 int main(int argc, char *argv[]){
     struct sockaddr_in serv = {0};
-    if (argc < 3){
-        printf("./cliente <ip_servidor> <caminho_arquivo>");
+    if (argc != 3){
+        printf("./cliente <ip_servidor> <caminho_arquivo> \n");
         return 1;
     }
     
@@ -85,27 +191,8 @@ int main(int argc, char *argv[]){
    
     printf("nome=%s tamanho=%ld\n", nome, tamanho);
 
-    /*
-     pacote_dados_t pkt;
-    memset(&pkt, 0, sizeof(pkt));
-    pkt.tipo = MSG_DATA_FINAL;
-    pkt.seq = 0;
-    pkt.length = 0;
-    const char * teste = "teste";
-    strncpy(pkt.file_name, teste, sizeof(pkt.file_name) -1);
-    if(sendto(sock, &pkt, sizeof(pkt), 0, (struct sockaddr *)&serv, sizeof(serv)) < 0){
-        printf("erro ao enviar teste");
-        return -1;
-    }
-
-    resposta_t resp;
-    recvfrom(sock, &resp, sizeof(resp), 0, NULL, NULL);
-
-    printf("%u", resp.tipo);
-    printf("%u", resp.seq);
-    printf("%u", resp.offset);
-    */
+    int r = stop_and_wait(sock, &serv, arquivo, tamanho, nome);
+    fclose(arquivo);
+    close(sock);
+    return r == 0 ? 0 : 1;
 }
-
-//leitura de arquivo
-//stop and wait
