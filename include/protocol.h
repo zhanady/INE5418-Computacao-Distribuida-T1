@@ -8,7 +8,7 @@
 #define PORT 6000         // Clientes acessam por essa porta
 #define PACKET_SIZE 32768 // 32 KB
 
-enum {
+typedef enum {
     MSG_DATA = 1,       // cliente -> servidor: bloco de dados intermediário
     MSG_DATA_FINAL = 2, // cliente -> servidor: último bloco de dados
 
