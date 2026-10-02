@@ -9,16 +9,51 @@
 #include <sys/time.h>
 #include <errno.h>
 #include <libgen.h>
+#include <sys/random.h>
 #include "include/protocol.h"
 #define MAX_TENTATIVAS 10
 
+uint64_t carregar_ou_criar_id(const char *caminho) {
+    char path_id[600];
+    snprintf(path_id, sizeof(path_id), "%s.id", caminho);
 
-void montar_pacote(pacote_dados_t *pkt, FILE *arquivo, const char *nome, uint32_t seq, uint32_t offset, long tamanho){
+    uint64_t id = 0;
+
+    // 1. Tenta ler o ID existente
+    FILE *f = fopen(path_id, "rb");
+    if (f) {
+        fread(&id, sizeof(id), 1, f);
+        fclose(f);
+        if (id != 0) return id;
+    }
+
+    // 2. Se não existir, gera um novo
+    getrandom(&id, sizeof(id), 0);
+    if (id == 0) id = 1;
+
+    // 3. Salva no arquivo para persistir
+    f = fopen(path_id, "wb");
+    if (f) {
+        fwrite(&id, sizeof(id), 1, f);
+        fclose(f);
+    }
+
+    return id;
+}
+
+void remover_arquivo_id(const char *caminho) {
+    char path_id[600];
+    snprintf(path_id, sizeof(path_id), "%s.id", caminho);
+    unlink(path_id);
+}
+
+void montar_pacote(pacote_dados_t *pkt, FILE *arquivo, const char *nome, uint32_t seq, uint32_t offset, long tamanho, uint64_t client_id){
     memset(pkt, 0, sizeof(*pkt));
     fseek(arquivo, offset, SEEK_SET);
     size_t n = fread(pkt->data, 1, PACKET_SIZE, arquivo);
     pkt->length = n;
     pkt->seq = seq;
+    pkt->client_id = client_id;
     strncpy(pkt->file_name, nome, sizeof(pkt->file_name)-1);
     if((long)offset + (long)n >= tamanho){
         pkt->tipo = MSG_DATA_FINAL;
@@ -56,7 +91,7 @@ int enviar_e_esperar(int sock, struct sockaddr_in *serv, pacote_dados_t *pkt, re
     return -1;
 }
 
-int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanho, const char *nome){
+int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanho, const char *nome, const char *caminho, uint64_t client_id){
     uint32_t seq = 0;
     uint32_t offset = 0;
     pacote_dados_t pkt;
@@ -64,7 +99,7 @@ int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanh
     bool primeira_resposta = true;
     int proximo_marco = 25;
     while(true){
-        montar_pacote(&pkt, arquivo, nome, seq, offset, tamanho);
+        montar_pacote(&pkt, arquivo, nome, seq, offset, tamanho, client_id);
 
         int retorno = enviar_e_esperar(sock, serv, &pkt, &rsp);
         if(retorno < 0){
@@ -74,16 +109,13 @@ int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanh
 
         switch(rsp.tipo){
             case MSG_ACK_FINAL:
+                remover_arquivo_id(caminho);
                 printf("Transferência concluída (%ld bytes)\n", tamanho);
                 return 0;
 
             case MSG_ERRO:
-                if(pkt.tipo == MSG_DATA_FINAL && !primeira_resposta){
-                    //ack final se perdeu e o servidor já fechou a sessão
-                    printf("Transferência concluída (%ld bytes)\n", tamanho);
-                    return 0;
-                }
-                fprintf(stderr, "Aviso: já existe um arquivo com o nome '%s' no servidor. Envio cancelado.\n", nome);
+                remover_arquivo_id(caminho);
+                fprintf(stderr, "Aviso: já existe um arquivo com o nome '%s' no servidor ou pertence a outro cliente. Envio cancelado.\n", nome);
                 return -1;
 
             case MSG_ACK:
@@ -189,9 +221,10 @@ int main(int argc, char *argv[]){
         return 1;
     }
    
-    printf("nome=%s tamanho=%ld\n", nome, tamanho);
+    uint64_t client_id = carregar_ou_criar_id(caminho_arquivo);
+    printf("nome=%s tamanho=%ld client_id=%lu\n", nome, tamanho, (unsigned long)client_id);
 
-    int r = stop_and_wait(sock, &serv, arquivo, tamanho, nome);
+    int r = stop_and_wait(sock, &serv, arquivo, tamanho, nome, caminho_arquivo, client_id);
     fclose(arquivo);
     close(sock);
     return r == 0 ? 0 : 1;

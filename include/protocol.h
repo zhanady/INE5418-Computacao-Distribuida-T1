@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define PORT 6000         // Clientes acessam por essa porta
+#define PORT 9000         // Clientes acessam por essa porta
 #define PACKET_SIZE 32768 // 32 KB
 
 typedef enum {
@@ -23,6 +23,7 @@ typedef struct {
     char file_name[256];
     uint32_t seq;
     uint32_t length;
+    uint64_t client_id;
     char data[PACKET_SIZE];
 } pacote_dados_t;
 

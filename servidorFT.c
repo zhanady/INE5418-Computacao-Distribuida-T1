@@ -19,6 +19,7 @@
 // Contexto de uma Sessão
 typedef struct info_sessions {
     char id_sessao[256];            // file_name
+    uint64_t owner_id;              // Identificador do cliente dono
     uint32_t offset;                // acumulo de bytes lidos para facilitar escrita/sincr com cliente
     int fd;                         // file descriptor
 
@@ -43,6 +44,7 @@ int server_sockfd;
 typedef struct {
     char id_sessao[256];        // chave do dict
     bool is_completed;          // Nega novos pedidos p/ arquivos completos
+    uint64_t owner_id;          // Identificador do cliente dono
     info_sessions_t *session;   // Ponteiro para a sessão ativa
 } dict_entry_t;
 
@@ -66,6 +68,7 @@ int dict_insert(const char *id_sessao) {
 
     snprintf(dict_filesCompleted[dict_size].id_sessao, sizeof(dict_filesCompleted[0].id_sessao), "%s", id_sessao);
     dict_filesCompleted[dict_size].is_completed = false;
+    dict_filesCompleted[dict_size].owner_id = 0;
     dict_filesCompleted[dict_size].session = NULL;
     
     int index = dict_size;
@@ -139,15 +142,18 @@ int main() {
 
             if (index == -1) {
                 printf("[SERVER] Erro: limite de sessões atingido.\n");
+                close(fd);
                 pthread_mutex_unlock(&mutex_dict_filesCompleted);
                 continue;
             }
+
+            dict_filesCompleted[index].owner_id = pacote_recebido.client_id;
 
             // Cria a struct de sessão
             info_sessions_t *new_session = (info_sessions_t *)malloc(sizeof(info_sessions_t));
             
             snprintf(new_session->id_sessao, sizeof(new_session->id_sessao), "%s", id_sessao);
-
+            new_session->owner_id = pacote_recebido.client_id;
             new_session->fd = fd;
             new_session->offset = 0;
             new_session->next_seq_esperado = 0;
@@ -162,26 +168,46 @@ int main() {
             int result = pthread_create(&new_session->thread, NULL, work_thread, (void *)new_session);
             if (result != 0) {
                 fprintf(stderr, "Error creating thread: %s (Error code: %d)\n", strerror(result), result);
+                pthread_mutex_unlock(&mutex_dict_filesCompleted);
                 return 1;
             }
 
-        } else if (dict_filesCompleted[index].is_completed == true) { // Arquivo já existe e está completo
+        } else if (dict_filesCompleted[index].owner_id != pacote_recebido.client_id) {
+
+            // Arquivo já existe mas não é o dono: rejeitar
             pthread_mutex_unlock(&mutex_dict_filesCompleted);
-            
-            resposta_t resp_erro = { .tipo = MSG_ERRO }; //seq e offset = 0, não importam em msg de erro
 
-            sendto(server_sockfd, &resp_erro, sizeof(resp_erro), 0,(struct sockaddr *)&origem_addr, origem_len);
+            resposta_t resp_erro = { .tipo = MSG_ERRO };
 
-            printf("[SERVER] Arquivo '%s' já concluído. Rejeitando pacote.\n", id_sessao);
+            sendto(server_sockfd, &resp_erro, sizeof(resp_erro), 0, (struct sockaddr *)&origem_addr, origem_len);
+            printf("[SERVER] Arquivo '%s' pertence a outro cliente. Rejeitando pacote.\n", id_sessao);
+            continue;
+
+        } else if (dict_filesCompleted[index].is_completed == true) {
+
+            // É o dono, mas o arquivo já foi concluído (retransmissão por perda do ACK_FINAL)
+            pthread_mutex_unlock(&mutex_dict_filesCompleted);
+
+            resposta_t resp_ack_final = {
+                .tipo = MSG_ACK_FINAL,
+                .seq = pacote_recebido.seq,
+                .offset = 0
+            };
+
+            sendto(server_sockfd, &resp_ack_final, sizeof(resp_ack_final), 0, (struct sockaddr *)&origem_addr, origem_len);
+            printf("[SERVER] Arquivo '%s' já concluído. Reenviando ACK_FINAL para o dono.\n", id_sessao);
             continue;
         }
 
-        // sessão já existe/foi criada, continuando transferência
+        // Se chegou aqui: sessão ativa e válida do mesmo dono (ou criada agora)
         info_sessions_t *session = dict_filesCompleted[index].session;
-        pthread_mutex_unlock(&mutex_dict_filesCompleted);
+        if (!session) {
+            pthread_mutex_unlock(&mutex_dict_filesCompleted);
+            continue;
+        }
 
-        // Atualiza os dados da sessão e acorda a worker thread
         pthread_mutex_lock(&session->mutex_pacote);
+        pthread_mutex_unlock(&mutex_dict_filesCompleted);
 
         session->pacote_atual = pacote_recebido;
         session->cliente_addr = origem_addr;
@@ -189,13 +215,13 @@ int main() {
         session->pacote_pendente = true;
 
         pthread_mutex_unlock(&session->mutex_pacote);
-
         pthread_cond_signal(&session->condition);
     }
 
     close(server_sockfd);
     return 0;
 }
+
 
 void* work_thread(void *args) {
     info_sessions_t *info = (info_sessions_t *)args;
