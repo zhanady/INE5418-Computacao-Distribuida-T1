@@ -11,7 +11,7 @@
 #include <libgen.h>
 #include <sys/random.h>
 #include "include/protocol.h"
-#define MAX_TENTATIVAS 10
+#define MAX_TENTATIVAS 15
 
 uint64_t carregar_ou_criar_id(const char *caminho) {
     char path_id[600];
@@ -19,19 +19,20 @@ uint64_t carregar_ou_criar_id(const char *caminho) {
 
     uint64_t id = 0;
 
-    // 1. Tenta ler o ID existente
+    // Tenta ler o ID existente
     FILE *f = fopen(path_id, "rb");
     if (f) {
         fread(&id, sizeof(id), 1, f);
         fclose(f);
-        if (id != 0) return id;
+        if (id != 0){
+            return id;   
+        }
     }
 
-    // 2. Se não existir, gera um novo
+    // Cria novo se não existir
     getrandom(&id, sizeof(id), 0);
-    if (id == 0) id = 1;
 
-    // 3. Salva no arquivo para persistir
+    // Salva no diretório atual  para persistir
     f = fopen(path_id, "wb");
     if (f) {
         fwrite(&id, sizeof(id), 1, f);
@@ -150,7 +151,7 @@ int stop_and_wait(int sock, struct sockaddr_in *serv, FILE *arquivo, long tamanh
     }
 }
 
-int criar_socket(const char *ip_servidor, struct sockaddr_in *serv){
+int criar_socket(const char *ip_servidor, int porta, struct sockaddr_in *serv){
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if(sock < 0){
         perror("socket");
@@ -158,7 +159,7 @@ int criar_socket(const char *ip_servidor, struct sockaddr_in *serv){
     }
 
     serv->sin_family = AF_INET;
-    serv->sin_port = htons(PORT);
+    serv->sin_port = htons(porta);
     if (inet_pton(AF_INET, ip_servidor, &serv->sin_addr) != 1) {
         fprintf(stderr, "IP inválido: %s\n", ip_servidor);
         close(sock);
@@ -201,14 +202,20 @@ FILE *abrir_arquivo(const char * caminho, long *tamanho, char *nome, size_t nome
 
 int main(int argc, char *argv[]){
     struct sockaddr_in serv = {0};
-    if (argc != 3){
-        printf("./cliente <ip_servidor> <caminho_arquivo> \n");
+    int porta = PORT; // 9000 por padrão
+    if (argc == 4) {
+        porta = atoi(argv[3]); // se o usuário passou alguma porta, usar ela (obrigatório dar match com porta do servidor)
+    } else if (argc != 3) {
+        printf("Formato: %s <ip_servidor> <caminho_arquivo> [porta]\n", argv[0]);
         return 1;
     }
     
     const char * ip_servidor = argv[1];
     const char * caminho_arquivo = argv[2]; 
-    int sock = criar_socket(ip_servidor, &serv);
+
+    printf("Enviando na porta %d, certifique-se de ser igual à do servidor\n", porta);
+
+    int sock = criar_socket(ip_servidor, porta, &serv);
     if(sock < 0){
         return 1;
     }

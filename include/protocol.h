@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define PORT 9000         // Clientes acessam por essa porta
+#define PORT 9000         // Porta padrão p/ clientes acessarem, pode ser alterada
 #define PACKET_SIZE 32768 // 32 KB
 
 typedef enum {

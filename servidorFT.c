@@ -11,9 +11,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <libgen.h>
+#include <errno.h>
 #include "include/protocol.h"
 
-#define DIR_PATH "./uploads/" //TODO: servidor web vai checar esse diretório pelos arq part/completos
+static char dir_path[512]; // diretório onde arquivos serão armazenados
 #define MAX_SESSIONS 1000  // Capacidade máxima do dicionário/qtd de arquivos que servidor suporta
 
 // Contexto de uma Sessão
@@ -80,8 +81,40 @@ int dict_insert(const char *id_sessao) {
 void* work_thread(void *args);
 bool is_this_new_package(info_sessions_t *info);
 
-int main() {
-    mkdir(DIR_PATH, 0755);   // (0755 = permissões de leitura/escrita/execução)
+int main(int argc, char *argv[]) {
+    int porta = PORT;                          // padrão (9000)
+    const char *dir = "./uploads";             // padrão nova pasta dentro do diretório atual do código fonte
+
+    if (argc > 3) {
+        fprintf(stderr, "Formato: %s [porta] [diretorio]\n", argv[0]);
+        return 1;
+    }
+    if (argc >= 2) {
+        const char *s = argv[1];
+        char *fim;
+        long p = strtol(s, &fim, 10);
+        if (*s == '\0' || *fim != '\0' || p < 1 || p > 65535) {
+            fprintf(stderr, "Porta inválida: %s\n", argv[1]);
+            return 1;
+        }
+        porta = (int)p;
+    }
+    if (argc == 3) {
+        dir = argv[2];
+    }
+    size_t n = strlen(dir);
+
+    // Se já terminar com / está pronto, else adicionar a barra no final
+    if (n > 0 && dir[n - 1] == '/') {
+        snprintf(dir_path, sizeof(dir_path), "%s", dir);
+    } else {
+        snprintf(dir_path, sizeof(dir_path), "%s/", dir);
+    }
+
+    if (mkdir(dir_path, 0755) < 0 && errno != EEXIST) {
+        perror("Erro ao criar diretório");
+        return 1;
+    }
 
     struct sockaddr_in server_address, origem_addr;
     socklen_t origem_len = sizeof(origem_addr);
@@ -94,10 +127,13 @@ int main() {
         exit(EXIT_FAILURE);
     }
 
+    // Adicionado para evitar erro "Address already in use"
+    int reuse = 1;
+    setsockopt(server_sockfd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
     memset(&server_address, 0, sizeof(server_address));
     server_address.sin_family = AF_INET;
     server_address.sin_addr.s_addr = INADDR_ANY;
-    server_address.sin_port = htons(PORT);
+    server_address.sin_port = htons(porta);
 
     // Faz bind do socket na porta definida
     if (bind(server_sockfd, (struct sockaddr *)&server_address, sizeof(server_address)) < 0) {
@@ -106,7 +142,7 @@ int main() {
         exit(EXIT_FAILURE);
     }
 
-    printf("[SERVER] Escutando na porta %d (UDP)...\n", PORT);
+    printf("[SERVER] Aguardando na porta %d , salvando em %s\n", porta, dir_path);
 
     while (1) {
         // Recebe pacotes do cliente
@@ -126,15 +162,28 @@ int main() {
 
         if (index == -1) { // Sessão não existe
 
-            //Tenta criar arquivo
-            char part_path[512];
-            snprintf(part_path, sizeof(part_path), "%s%s.part", DIR_PATH, id_sessao);
+            // Checa se arquivo final já existe no destino para não sobrescrever
+            char final_path[1024];
+            snprintf(final_path, sizeof(final_path), "%s%s", dir_path, id_sessao);
+            
+            if (access(final_path, F_OK) == 0) {
+                pthread_mutex_unlock(&mutex_dict_filesCompleted);
+
+                resposta_t resp_erro = { .tipo = MSG_ERRO };
+                sendto(server_sockfd, &resp_erro, sizeof(resp_erro), 0, (struct sockaddr *)&origem_addr, origem_len);
+                
+                printf("[SERVER] Arquivo '%s' já existe em %s. Rejeitando upload.\n", id_sessao, dir_path);
+                continue;
+            }
+
+            // Tenta criar arquivo .part
+            char part_path[1024];
+            snprintf(part_path, sizeof(part_path), "%s%s.part", dir_path, id_sessao);
             
             int fd = open(part_path, O_WRONLY | O_CREAT, 0644); // 0644 = permissões OWNER/GROUP/OTHERS: rw-r--r--
             if (fd < 0) {
                 perror("[SERVER] open");
                 pthread_mutex_unlock(&mutex_dict_filesCompleted);
-                // TODO Servidor FT: enviar mensagem ao cliente informando falha? 
                 continue;
             }
 
@@ -288,8 +337,8 @@ bool is_this_new_package(info_sessions_t *info) {
             close(info->fd);
 
             char part_path[512], final_path[512];
-            snprintf(part_path, sizeof(part_path), "%s%s.part", DIR_PATH, info->id_sessao);
-            snprintf(final_path, sizeof(final_path), "%s%s", DIR_PATH, info->id_sessao);
+            snprintf(part_path, sizeof(part_path), "%s%s.part", dir_path, info->id_sessao);
+            snprintf(final_path, sizeof(final_path), "%s%s", dir_path, info->id_sessao);
             rename(part_path, final_path); //renomeando .part para nome original (salvo em id_sessao)
 
             resposta_t resposta;
