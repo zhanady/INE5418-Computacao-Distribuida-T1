@@ -1,0 +1,36 @@
+Esse texto instrui como operar o servidor com suporte a REST. 
+
+A aplicação foi construída encima de um servidor (software) Glassfish, 
+em sua versão 7.0.25, assim sendo necessária a instalação do JDK 11
+ou superior no dispositivo que suportar o servidor (a aplicação 
+foi desenvolvida e compilada com sucesso usando o JDK 17).
+
+1. 	Em um terminal, dentro do diretório serverRest, execute 
+	glassfish7\bin\asadmin start-domain domain1, ou opcionalmente, 
+	vá até o diretório glassfish7\bin e execute 
+	asadmin start-domain domain1 e aguarde o retorno do servidor
+	no terminal para inicializar a aplicação. 
+	Originalmente seria necessário realizar o deploy da aplicação 
+	propriamente dita com o asadmin deploy (suaaplicacao.war),
+	porém como o servidor foi configurado para realizar o autodeploy
+	da aplicação (a aplicação foi posta na pasta "autodeploy" de 
+	domain/domain1), essa etapa não é necessária.
+
+2. 	Sempre que acessado localhost/files, 127.0.0.1/files ou 
+	IP_DO_SERVIDOR_NA_REDE/files, a aplicação irá realizar 
+	uma consulta no diretório que estiver situado na primeira
+	linha de texto (dados) do arquivo diretorio.asdfghjkln,
+	em serverRest. Essa linha pode ser alterada durante
+	o funcionamento do servidor sem casualidades, que o 
+	diretório situado será consultado. Após o término da 
+	consulta, a aplicação deve retornar um JSON descrevendo
+	os diretórios e arquivos (incluindo aqueles em transferência)
+	situados no caminho em diretorio.asdfghjkln.
+
+3.	Para encerrar o servidor, em um terminal, dentro do diretório serverRest, 
+	execute  glassfish7\bin\asadmin stop-domain domain1, ou opcionalmente, 
+	vá até o diretório glassfish7\bin e execute 
+	asadmin stop-domain domain1 e aguarde o retorno do servidor
+	no terminal.
+
+
