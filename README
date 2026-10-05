@@ -1,36 +1,50 @@
-Esse texto instrui como operar o servidor com suporte a REST. 
+Esse texto tem como objetivo instruir como operar a aplicação de transferência de arquivos distribuída,
+incluindo o servidor web que disponibiliza uma API REST para consulta dos arquivos em JSON e o servidor
+e cliente UDP para transferência de arquivos.
 
-A aplicação foi construída encima de um servidor (software) Glassfish, 
-em sua versão 7.0.25, assim sendo necessária a instalação do JDK 11
-ou superior no dispositivo que suportar o servidor (a aplicação 
-foi desenvolvida e compilada com sucesso usando o JDK 17).
+Execução do servidor web:
 
-1. 	Em um terminal, dentro do diretório serverRest, execute 
-	glassfish7\bin\asadmin start-domain domain1, ou opcionalmente, 
-	vá até o diretório glassfish7\bin e execute 
-	asadmin start-domain domain1 e aguarde o retorno do servidor
-	no terminal para inicializar a aplicação. 
-	Originalmente seria necessário realizar o deploy da aplicação 
-	propriamente dita com o asadmin deploy (suaaplicacao.war),
-	porém como o servidor foi configurado para realizar o autodeploy
-	da aplicação (a aplicação foi posta na pasta "autodeploy" de 
-	domain/domain1), essa etapa não é necessária.
+	Pré-requisitos:
 
-2. 	Sempre que acessado localhost/files, 127.0.0.1/files ou 
-	IP_DO_SERVIDOR_NA_REDE/files, a aplicação irá realizar 
-	uma consulta no diretório que estiver situado na primeira
-	linha de texto (dados) do arquivo diretorio.asdfghjkln,
-	em serverRest. Essa linha pode ser alterada durante
-	o funcionamento do servidor sem casualidades, que o 
-	diretório situado será consultado. Após o término da 
-	consulta, a aplicação deve retornar um JSON descrevendo
-	os diretórios e arquivos (incluindo aqueles em transferência)
-	situados no caminho em diretorio.asdfghjkln.
+		- JDK 11 ou superior (https://www.oracle.com/br/java/technologies/downloads/archive/).
+		- Um servidor (software) Glassfish 7 (nesse caso, o Glassfish 7.0.25: https://www.eclipse.org/downloads/download.php?file=/ee4j/glassfish/glassfish-7.0.25.zip).
 
-3.	Para encerrar o servidor, em um terminal, dentro do diretório serverRest, 
-	execute  glassfish7\bin\asadmin stop-domain domain1, ou opcionalmente, 
-	vá até o diretório glassfish7\bin e execute 
-	asadmin stop-domain domain1 e aguarde o retorno do servidor
-	no terminal.
+	1.	Em um terminal, na pasta externa ao glassfish7 (diretório root do servidor), execute o comando
+		"glassfish7/bin/asadmin start-domain domain1", ou, alternativamente, entre no diretório glassfish7/bin
+		e execute o comando "asadmin start-domain domain1" e aguarde um feedback positivo
+		do servidor durante o processo de inicialização para executar o servidor web.
 
+	2.	Ainda na pasta externa ao glassfish7, a aplicação foi programada para sempre ler um arquivo
+		nessa diretório para a parametrização da leitura de arquivo. O arquivo deve se chamar
+		"diretorio.asdfghjkln", onde em sua primeira linha deve estar o caminho absoluto (ou relativo
+		em relação à pasta externa ao glassfish7) para o diretório em que a aplicação deve efetuar
+		a leitura dos arquivos. Esse modelo de parametrização é exclusivo do servidor web, não
+		tendo relação com o servidor UDP.
+
+	3.	Na pasta da aplicação, terá um arquivo "restjsonarquivo.war", que representa a API REST a
+		ser implementada no servidor Glassfish. Esse arquivo deve ser utilizado na inicialização
+		do servidor para o serviço efetivamente funcionar. Após o passo 1, ainda em um terminal,
+		execute "glassfish7/bin/asadmin deploy (caminho_da_aplicacao)/restjsonarquivo.war". Isso fará o
+		servidor passar a executar o WebServlet que implementa a API REST de consulta de arquivos
+		em JSON, realizando a verificação no caminho posto em "diretorio.asdfghjkln".
+
+		- Se for desejável, é possível copiar o arquivo "restjsonarquivo.war" em
+		  glassfish7/glassfish/domains/domain1/autodeploy. Dessa forma, sempre que o servidor
+		  for inicializado ("asadmin start-domain domain1"), a etapa da implementação da aplicação
+		  com o deploy é feita de forma automática pelo servidor, sendo assim possível a não
+		  realização do passo 3.
+
+	4.	Para encerrar a execução do servidor, basta executar "glassfish7/bin/asadmin stop-domain domain1"
+		e aguardar pelo feedback positivo do servidor. Então, será necessário repetir os passos de
+		1 até 4 (com exceção do 3, caso o deploy da API for automatizada) para inicializar o servidor
+		denovo.
+
+
+Execução do cliente UDP:
+
+	1.	Imagina não ironicamente não saber compilar e executar kkkkkk
+
+Execução do servidor UDP:
+
+	1.	Imagina não ironicamente não saber compilar e executar kkkkkk
 
