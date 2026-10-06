@@ -40,20 +40,21 @@ Execução do servidor web:
 
 	4.	Na pasta da aplicação, terá um arquivo "restjsonarquivo.war", que representa a API REST a
 		ser implementada no servidor Glassfish. Esse arquivo deve ser utilizado na inicialização
-		do servidor para o serviço efetivamente funcionar. Após o passo 1, ainda em um terminal,
+		do servidor para o serviço efetivamente funcionar. Após o passo 3, ainda em um terminal,
 		execute "glassfish7/bin/asadmin deploy (caminho_da_aplicacao)/restjsonarquivo.war". Isso fará o
 		servidor passar a executar o WebServlet que implementa a API REST de consulta de arquivos
-		em JSON, realizando a verificação no caminho posto em "diretorio.asdfghjkln".
+		em JSON, realizando a verificação no caminho posto em "diretorio.asdfghjkln". A API será
+		acessível por "localhost/files", "127.0.0.1/files" ou "(ip_do_servidor_na_rede)/files".
 
 		- Se for desejável, é possível copiar o arquivo "restjsonarquivo.war" em
 		  glassfish7/glassfish/domains/domain1/autodeploy. Dessa forma, sempre que o servidor
 		  for inicializado ("asadmin start-domain domain1"), a etapa da implementação da aplicação
 		  com o deploy é feita de forma automática pelo servidor, sendo assim possível a não
-		  realização do passo 3.
+		  realização do passo 4.
 
 	5.	Para encerrar a execução do servidor, que permanece em funcionamento indefinidamente, basta executar
 		"glassfish7/bin/asadmin stop-domain domain1" e aguardar pelo feedback positivo do servidor. Então, será
-		necessário repetir os passos de 1 até 4 (com exceção do 3, caso o deploy da API for automatizada) para
+		necessário repetir os passos de 2 até 5 (com exceção do 4, caso o deploy da API for automatizada) para
 		inicializar o servidor de novo.
 
 	OBS:	Naturalmente, a aplicação web utilizará a porta 80. Deve ser garantido que tanto o cliente como
