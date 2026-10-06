@@ -336,7 +336,7 @@ bool is_this_new_package(info_sessions_t *info) {
             fsync(info->fd);
             close(info->fd);
 
-            char part_path[512], final_path[512];
+            char part_path[1024], final_path[1024];
             snprintf(part_path, sizeof(part_path), "%s%s.part", dir_path, info->id_sessao);
             snprintf(final_path, sizeof(final_path), "%s%s", dir_path, info->id_sessao);
             rename(part_path, final_path); //renomeando .part para nome original (salvo em id_sessao)
