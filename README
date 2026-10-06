@@ -9,19 +9,36 @@ Execução do servidor web:
 		- JDK 11 ou superior (https://www.oracle.com/br/java/technologies/downloads/archive/).
 		- Um servidor (software) Glassfish 7 (nesse caso, o Glassfish 7.0.25: https://www.eclipse.org/downloads/download.php?file=/ee4j/glassfish/glassfish-7.0.25.zip).
 
-	1.	Em um terminal, na pasta externa ao glassfish7 (diretório root do servidor), execute o comando
+	1.	Servidores Glassfish (na sétima versão) já vem com uma configuração pronta para execução, necessitando
+		apenas do "deployement" de uma aplicação para ter funcionalidade de fato. Nessa configuração, o servidor
+		web ocupará três portas: a porta 8080 para HTTP, a porta 8181 para HTTPS e a porta 4848 para funções
+		de administração do servidor. Como para os propósitos da implementação da API REST a única porta
+		que será utilizada de maneira própria é a 80, as outras podem ser inutilizadas. Para alterar
+		essa configuração padrão do servidor, o arquivo "glassfish7/glassfish/domain/domain1/config/domain.xml"
+		deve ser modificado. Dentro do arquivo, existirá uma tag "<network-listeners>", com três listeners definidos:
+		um com porta 8080 ("http-listener-1"), um com a porta 8181 ("http-listener-2") e outro com a porta
+		4848 ("admin-listener"). Enquanto as tags "<network-lisneter>" com portas 8181 e 4848 podem ser removidos,
+		aquele com a porta 8080 deve ser alterado para porta 80, devendo no final ficar com um resultado parecido com:
+
+			<network-listeners>
+          			<network-listener protocol="http-listener-1" port="80" name="http-listener-1" thread-pool="http-thread-pool" transport="tcp"/>
+        		</network-listeners>
+
+        	Com isso feito, o arquivo deve ser salvo sem mais alterações.
+
+	2.	Em um terminal, na pasta externa ao glassfish7 (diretório root do servidor), execute o comando
 		"glassfish7/bin/asadmin start-domain domain1", ou, alternativamente, entre no diretório glassfish7/bin
 		e execute o comando "asadmin start-domain domain1" e aguarde um feedback positivo
 		do servidor durante o processo de inicialização para executar o servidor web.
 
-	2.	Ainda na pasta externa ao glassfish7, a aplicação foi programada para sempre ler um arquivo
+	3.	Ainda na pasta externa ao glassfish7, a aplicação foi programada para sempre ler um arquivo
 		nessa diretório para a parametrização da leitura de arquivo. O arquivo deve se chamar
 		"diretorio.asdfghjkln", onde em sua primeira linha deve estar o caminho absoluto (ou relativo
 		em relação à pasta externa ao glassfish7) para o diretório em que a aplicação deve efetuar
 		a leitura dos arquivos. Esse modelo de parametrização é exclusivo do servidor web, não
 		tendo relação com o servidor UDP.
 
-	3.	Na pasta da aplicação, terá um arquivo "restjsonarquivo.war", que representa a API REST a
+	4.	Na pasta da aplicação, terá um arquivo "restjsonarquivo.war", que representa a API REST a
 		ser implementada no servidor Glassfish. Esse arquivo deve ser utilizado na inicialização
 		do servidor para o serviço efetivamente funcionar. Após o passo 1, ainda em um terminal,
 		execute "glassfish7/bin/asadmin deploy (caminho_da_aplicacao)/restjsonarquivo.war". Isso fará o
@@ -34,17 +51,81 @@ Execução do servidor web:
 		  com o deploy é feita de forma automática pelo servidor, sendo assim possível a não
 		  realização do passo 3.
 
-	4.	Para encerrar a execução do servidor, basta executar "glassfish7/bin/asadmin stop-domain domain1"
-		e aguardar pelo feedback positivo do servidor. Então, será necessário repetir os passos de
-		1 até 4 (com exceção do 3, caso o deploy da API for automatizada) para inicializar o servidor
-		denovo.
+	5.	Para encerrar a execução do servidor, que permanece em funcionamento indefinidamente, basta executar
+		"glassfish7/bin/asadmin stop-domain domain1" e aguardar pelo feedback positivo do servidor. Então, será
+		necessário repetir os passos de 1 até 4 (com exceção do 3, caso o deploy da API for automatizada) para
+		inicializar o servidor de novo.
+
+	OBS:	Naturalmente, a aplicação web utilizará a porta 80. Deve ser garantido que tanto o cliente como
+		o servidor UDP não utilizem esta porta.
+
+Execução do servidor UDP:
+
+        Pré-requisitos:
+
+                - GCC (versão recomendada: 13.3.0)
+                - Sistema POSIX
+
+        1.      O arquivo "servidorFT.c" deve ser compilado juntamente com o "include/protocol.h", necessário
+                para definir parâmetros padrão para a comunicação entre o cliente e servidor UDP. Para a compilação,
+                é possível usar o programa gcc, executando em terminal "gcc servidorFT.c -o servidorFT".
+
+        2.      Diferente do servidor web, que é executável em qualquer sistema com uma JDK/JVM compatível, o servidor
+                UDP necessita de um sistema POSIX para sua execução. Em sistemas Linux, basta o comando "./servidorFT"
+                para o início da execução. A inserção de argumentos é opcional, existindo 3 possibilidades:
+
+                        - Execução sem argumentos: Caso seja executado "./servidorFT" apenas, por padrão, o servidor
+                          passará a reconhecer clientes na porta 9000 e guardar conteúdo no caminho relativo "upload"
+                          (se não existir uma pasta "upload", ela será criada)
+
+                        - Execução com um argumento (porta): É possível específicar a porta na qual o servidor reconhecerá
+                          clientes. Nesse caso, deve ser inserido um valor numérico como o primeiro argumento após o nome
+                          da aplicação, como em "./servidorFT (numero da porta)"
+
+                        - Execução com dois argumentos (porta e diretório): Além da porta, é possível especificar o caminho
+                          onde os arquivos devem ser guardados pelo servidor. Nesse caso, deve ser inserido um segundo argumento
+                          além do argumento numérico (não é possível inserir um diretório sem inserir uma porta), que deve
+                          ser uma cadeia de caractéres representando um caminho relativo ou absoluto, como em
+                          "./servidorFT 9000 (caminho relativo ou absoluto de uma pasta)"
+
+                Então o servidor UDP passará a aceitar transferências de arquivo com clientes.
+
+        3.      O servidor foi feito para funcionar indevidamente enquanto existir clientes ou não. Para cessar o funcionamento, do
+                servidor, deve ser pressionado os botões "CTRL" e "C" simultaneamente no terminal que deu início ao aplicativo. Caso
+                o processo do servidor não foi "pendurado" ao terminal, deve ser resgatado o PID do processo do servidor UDP para
+                matar o processo através do comando "kill". Para realizar a execução do servidor UDP de novo, deve ser repetido os
+                passos 2 e 3.
 
 
 Execução do cliente UDP:
 
-	1.	Imagina não ironicamente não saber compilar e executar kkkkkk
+	Pré-requisitos:
 
-Execução do servidor UDP:
+                - GCC (versão recomendada: 13.3.0)
+                - Sistema POSIX
 
-	1.	Imagina não ironicamente não saber compilar e executar kkkkkk
+	1.	O arquivo "cliente.c" deve ser compilado juntamente com o "include/protocol.h", necessário
+                para definir parâmetros padrão para a comunicação entre o cliente e servidor UDP. Para a compilação,
+                é possível usar o programa gcc, executando em terminal "gcc cliente.c -o cliente".
+
+	2.      Diferente do servidor web, que é executável em qualquer sistema com uma JDK/JVM compatível, o cliente
+                UDP necessita de um sistema POSIX para sua execução. Em sistemas Linux, o comando
+		"./cliente (ip_do_servidor) (caminho_do_arquivo) (porta)" deve ser executado para realizar o upload
+		de um arquivo como cliente. Três argumentos são mandatórios, na respectiva ordem, para o funcionamento da aplicação:
+
+			- IP do servidor: Endereço IP que representa o host na rede com a condição de servidor.
+
+			- Caminho do arquivo: Caminho relativo ou absoluto que indica qual arquivo deve ser submetido
+			  a upload.
+
+			- Porta: Por qual indicador de processo de rede o cliente e o servidor vão se comunicar.
+
+		Com os três argumentos corretamente postos e o servidor UDP online, o arquivo deve ser transferido para o
+		servidor UDP realizar o armazenamento.
+
+	3.	Após o término do envio, a aplicação do cliente UDP é imediatamente encerrada. Para realizar outros uploads,
+		o passo 2 deve ser repetido.
+
+
+
 
