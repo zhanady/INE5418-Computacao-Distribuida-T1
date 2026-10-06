@@ -30,8 +30,8 @@ Execução do servidor web:
 		"glassfish7/bin/asadmin start-domain domain1", ou, alternativamente, entre no diretório glassfish7/bin
 		e execute o comando "asadmin start-domain domain1" e aguarde um feedback positivo
 		do servidor durante o processo de inicialização para executar o servidor web. Em sistemas Linux,
-		é possível que o usuário não hava autorização para executar o comando. Se acontecer,
-		execute, com permissão de superusuário, "chmod 555 asadmin" para possibilitar a execução.
+		é possível que o usuário não tenha autorização para executar o comando. Se acontecer,
+		execute, com permissão de superusuário, "chmod 555 asadmin" para possibilitar a execução, ou altere a porta 80 -> 8080.
 
 	3.	Ainda na pasta externa ao glassfish7, a aplicação foi programada para sempre ler um arquivo
 		nessa diretório para a parametrização da leitura de arquivo. O arquivo deve se chamar
